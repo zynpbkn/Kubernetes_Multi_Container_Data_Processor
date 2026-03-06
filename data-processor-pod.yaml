@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: data-processor-pod
+  labels:
+    app: data-processing
+spec:
+  initContainers:
+  - name: data-initializer
+    image: data-initializer:latest
+    imagePullPolicy: Never
+    command: ["python", "/app/src/data_downloader.py"]
+    volumeMounts:
+    - name: data-volume
+      mountPath: /data
+    env:
+    - name: EXTERNAL_DATASETS
+      value: "https://raw.githubusercontent.com/elastic/examples/master/Common%20Data%20Formats/apache_logs/apache_logs"
+    - name: LOG_LEVEL
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: log_level
+    resources:
+      limits:
+        memory: "256Mi"
+        cpu: "100m"
+
+  containers:
+  - name: data-processor
+    image: data-processor:latest
+    imagePullPolicy: Never
+    command: ["python", "/app/src/log_processor.py"]
+    volumeMounts:
+    - name: data-volume
+      mountPath: /data
+    env:
+    - name: PROCESSING_INTERVAL
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: processing_interval
+    - name: LOG_LEVEL
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: log_level
+    - name: POSTGRES_HOST
+      value: "postgres-service"
+    - name: POSTGRES_PORT
+      value: "5432"
+    - name: POSTGRES_DB
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: postgres_db
+    - name: POSTGRES_USER
+      valueFrom:
+        secretKeyRef:
+          name: db-secret
+          key: postgres_user
+    - name: POSTGRES_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: db-secret
+          key: postgres_password
+    - name: REDIS_HOST
+      value: "redis-service"
+    - name: REDIS_PORT
+      value: "6379"
+    resources:
+      limits:
+        memory: "256Mi"
+        cpu: "100m"
+    livenessProbe:
+      exec:
+        command: ["python", "-c", "import os; exit(0 if os.path.exists('/data') else 1)"]
+      initialDelaySeconds: 30
+      periodSeconds: 15
+    readinessProbe:
+      exec:
+        command: ["python", "-c", "import os; exit(0 if os.path.exists('/data') else 1)"]
+      initialDelaySeconds: 10
+      periodSeconds: 10
+
+  - name: file-monitor
+    image: file-monitor:latest
+    imagePullPolicy: Never
+    command: ["python", "/app/src/file_monitor.py"]
+    volumeMounts:
+    - name: data-volume
+      mountPath: /data
+    env:
+    - name: LOG_LEVEL
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: log_level
+    - name: WATCH_DIRECTORY
+      value: "/data"
+    resources:
+      limits:
+        memory: "256Mi"
+        cpu: "100m"
+
+  - name: metrics-collector
+    image: metrics-collector:latest
+    imagePullPolicy: Never
+    command: ["python", "/app/src/metrics_collector.py"]
+    volumeMounts:
+    - name: data-volume
+      mountPath: /data
+    env:
+    - name: METRICS_INTERVAL
+      valueFrom:
+        configMapKeyRef:
+          name: app-config
+          key: metrics_interval
+    resources:
+      limits:
+        memory: "256Mi"
+        cpu: "100m"
+
+  volumes:
+  - name: data-volume
+    persistentVolumeClaim:
+      claimName: data-processing-pvc

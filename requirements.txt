@@ -1,0 +1,9 @@
+pandas
+numpy
+sqlmodel
+psycopg2-binary
+python-dotenv
+requests
+aiofiles
+psutil
+redis
